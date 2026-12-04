@@ -5,6 +5,7 @@ from ml_failure_lab.cases import (
     future_period_split,
     future_rolling_feature,
     group_leakage,
+    independent_shuffling,
     minority_recall,
     numeric_feature_order,
     positive_class_column,
@@ -38,4 +39,5 @@ CASES = {
     "fold-local-scaling": fold_local_scaling,
     "future-period-split": future_period_split,
     "positive-class-column": positive_class_column,
+    "independent-shuffling": independent_shuffling,
 }

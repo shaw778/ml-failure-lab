@@ -91,6 +91,7 @@ See the [CSV walkthrough](docs/checking-your-split.md) for supplied examples, ex
 | [fold-local-scaling](docs/cases/fold-local-scaling.md) | Did each scaler exclude the fold’s validation IDs? | Fits a new scaler using each fold's training IDs |
 | [future-period-split](docs/cases/future-period-split.md) | Does the evaluation describe a model frozen before a future period? | Fits only labels known by the freeze time and evaluates later predictions |
 | [positive-class-column](docs/cases/positive-class-column.md) | Do predicted event probabilities correspond to the declared positive class? | Selects the probability column matching the declared positive class |
+| [independent-shuffling](docs/cases/independent-shuffling.md) | Does cross-validated accuracy collapse to chance when features and labels are independently shuffled? | Wraps feature selection in a Pipeline to prevent leakage |
 
 Run another case or print structured results:
 
