@@ -1,0 +1,63 @@
+# Independent category encoding
+
+## Question and prerequisites
+
+Does independently fitting a category encoder on train and test produce consistent category mappings? This case demonstrates mapping inconsistency: if you fit an `OrdinalEncoder` independently on train and test data, the encoder learns different category-to-integer mappings when the category sets differ. This changes the meaning of the encoded column between train and test. You need basic familiarity with categorical encoding and scikit-learn's `OrdinalEncoder` to follow this example.
+
+## Original synthetic input
+
+The training fixture generates:
+- **Train**: 200 samples with categories 'a' and 'b' (100 each)
+- **Test**: 100 samples with categories 'b' and 'c' (50 each) — category 'c' is unseen in training
+- Labels are binary (0 and 1, balanced) and independently shuffled, so there is **no relationship** between the category and the label
+
+```
+Train: X ∈ {'a', 'b'}^200,  y ∈ {0, 1}^200 (balanced)
+Test:  X ∈ {'b', 'c'}^100, y ∈ {0, 1}^100 (balanced)
+```
+
+## Misleading operation and correction
+
+In the incorrect workflow, the `OrdinalEncoder` is fitted **independently on train and test**:
+
+```python
+encoder_train = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1).fit(X_train)
+encoder_test = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1).fit(X_test)
+X_train_enc = encoder_train.transform(X_train)
+X_test_enc = encoder_test.transform(X_test)
+```
+
+Since train has categories `['a', 'b']` and test has `['b', 'c']`, the encoders learn different mappings:
+- Train encoder: `'a' → 0`, `'b' → 1`
+- Test encoder: `'b' → 0`, `'c' → 1`
+
+Category `'b'` gets code `1` in training but `0` in test — **the meaning of the encoded column changes**. A model trained on train encodings will misinterpret test encodings.
+
+The correction fits the encoder **once on training data** and reuses it for test:
+
+```python
+encoder = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1).fit(X_train)
+X_train_enc = encoder.transform(X_train)
+X_test_enc = encoder.transform(X_test)
+```
+
+Now:
+- `'b'` retains code `1` in both train and test
+- Unseen `'c'` gets the explicit fallback code `-1`
+- The encoded column has consistent meaning across train and test
+
+## Run and verification
+
+```text
+python -m ml_failure_lab run independent-category-encoding
+python -m ml_failure_lab verify independent-category-encoding --approach bad
+python -m ml_failure_lab verify independent-category-encoding --approach fixed
+```
+
+The `bad` verification exits with code 1, reporting that category `'b'` has inconsistent codes (train=1, test=0) and unseen `'c'` gets code `1` instead of `-1`. The `fixed` verification exits with code 0. Tests verify that the fixed approach produces consistent mappings with `'b' → 1` and `'c' → -1`.
+
+## Limits and reference
+
+This case demonstrates mapping inconsistency from independent encoder fitting. Real-world leakage can also occur from target encoding (using label means), which is covered by the [validation-target-encoding](validation-target-encoding.md) case.
+
+Reference: [scikit-learn OrdinalEncoder documentation](https://scikit-learn.org/stable/modules/generated/sklearn.preprocessing.OrdinalEncoder.html).
