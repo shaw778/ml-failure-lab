@@ -2,41 +2,43 @@
 
 ## Question and prerequisites
 
-Does cross-validated accuracy collapse to chance when features and labels are independently shuffled? This case demonstrates a permutation test: if you shuffle labels independently of features, there is zero true predictive relationship. Any accuracy significantly above the chance baseline (0.5 for balanced binary classification) indicates information leakage. You need basic familiarity with cross-validation, feature selection, and scikit-learn Pipelines to follow this example.
+Does independent shuffling of features and labels break the feature/label pairing, and does a shared shuffle preserve it? This case demonstrates that applying different random permutations to features (X) and labels (y) destroys their relationship, while using a single shared permutation preserves it. You need basic familiarity with NumPy array indexing, cross-validation, and scikit-learn to follow this example.
 
 ## Original synthetic input
 
-The training fixture generates 200 samples with 50 noise features drawn from a standard normal distribution. Labels are binary (0 and 1, balanced 100/100) and independently shuffled, so there is **no relationship** between any feature and the label:
+The training fixture generates 200 samples with 10 informative features drawn from a standard normal distribution. Labels have a known relationship with the first feature:
 
-$$X \sim \mathcal{N}(0, 1)^{200 \times 50}, \quad y \text{ is a random permutation of } [0]^{100} + [1]^{100}$$
+$$X \sim \mathcal{N}(0, 1)^{200 \times 10}, \quad y = \mathbb{1}(X[:, 0] > 0)$$
 
-The true relationship is zero. Any model evaluated properly should yield accuracy no better than random guessing (0.50).
+The true relationship is strong: a model using the first feature alone should achieve near-perfect accuracy.
 
 ## Misleading operation and correction
 
-In the incorrect workflow, feature selection is applied to the **entire dataset before cross-validation**:
+In the incorrect workflow, features and labels are shuffled **independently** with different random permutations:
 
 ```python
-selector = SelectKBest(score_func=f_classif, k=10).fit(X, y)  # Leaks!
-X_selected = selector.transform(X)
-scores = cross_val_score(model, X_selected, y, cv=5)
+rng = np.random.default_rng(123)
+X_shuffled = rng.permuted(X, axis=0)  # Permutation A
+y_shuffled = rng.permuted(y, axis=0)  # Permutation B (different!)
 ```
 
-With 50 noise features and 200 samples, random chance guarantees that some features will exhibit spurious correlation with the shuffled labels across the full dataset. By selecting the "best" features globally using the entire label vector, you use information from the validation folds to decide what inputs the training model sees. A classifier trained on these pre-selected features yields inflated accuracy (typically 0.70–0.80) even though the labels are completely randomized.
+This destroys the feature/label pairing. Row i in `X_shuffled` no longer corresponds to row i in `y_shuffled`. A model trained on this data learns nothing useful and yields chance accuracy (~0.50 for balanced binary classification).
 
-The correction wraps feature selection inside a `Pipeline` so it is refit inside each cross-validation fold:
+The correction uses a **single shared permutation** for both X and y (and row IDs for verification):
 
 ```python
-pipeline = Pipeline(
-    [
-        ("select", SelectKBest(score_func=f_classif, k=10)),
-        ("clf", LogisticRegression(random_state=42, max_iter=1000)),
-    ]
-)
-scores = cross_val_score(pipeline, X, y, cv=5)
+rng = np.random.default_rng(123)
+indices = rng.permutation(len(X))  # Single shared permutation
+X_shuffled = X[indices]
+y_shuffled = y[indices]
+row_ids_shuffled = row_ids[indices]
+
+# Verify pairing preserved
+inverse_indices = np.argsort(indices)
+assert np.array_equal(row_ids_shuffled[inverse_indices], row_ids)
 ```
 
-Now the feature selector sees only the training fold's labels. Accuracy correctly collapses to the chance baseline (~0.50).
+Now the feature/label relationship is maintained. A model trained on correctly paired data achieves high accuracy (typically >0.90).
 
 ## Run and verification
 
@@ -46,10 +48,10 @@ python -m ml_failure_lab verify independent-shuffling --approach bad
 python -m ml_failure_lab verify independent-shuffling --approach fixed
 ```
 
-The `bad` verification exits with code 1, reporting that mean accuracy (e.g., 0.74) significantly exceeds the chance baseline 0.5. The `fixed` verification exits with code 0. Tests verify that the fixed approach yields accuracy within tolerance of 0.5 across multiple random seeds.
+The `bad` verification exits with code 0 when accuracy is at chance baseline (~0.50), confirming pairing is broken. The `fixed` verification exits with code 0 when accuracy is significantly above chance and row ID pairing is verified. Tests verify that the fixed approach yields high accuracy and verified pairing across multiple random seeds.
 
 ## Limits and reference
 
-This case uses a permutation test (shuffled labels) as a sanity check for data leakage. Real-world leakage can be more subtle; this case specifically targets feature selection before cross-validation as the leakage source.
+This case demonstrates the importance of maintaining feature/label alignment during data shuffling. Real-world scenarios include train/test splitting, cross-validation, and data augmentation where pairing must be preserved.
 
 Reference: [Common pitfalls and recommended practices in scikit-learn](https://scikit-learn.org/stable/common_pitfalls.html).
