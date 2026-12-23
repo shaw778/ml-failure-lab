@@ -3,6 +3,7 @@ import csv
 import json
 from pathlib import Path
 
+from ml_failure_lab.prediction_check import check_predictions
 from ml_failure_lab.registry import CASES
 from ml_failure_lab.split_check import check_split
 
@@ -48,6 +49,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Omit shared ID, near-match ID and feature-row examples from the report",
     )
     split_parser.add_argument("--json", action="store_true")
+    prediction_parser = commands.add_parser(
+        "check-predictions", help="Match a predictions CSV to test rows by ID"
+    )
+    prediction_parser.add_argument("test", type=Path)
+    prediction_parser.add_argument("predictions", type=Path)
+    prediction_parser.add_argument("--id-column", required=True)
+    prediction_parser.add_argument("--prediction-column", required=True)
+    prediction_parser.add_argument("--json", action="store_true")
     run_parser = commands.add_parser("run", help="Compare the incorrect and corrected approaches")
     run_parser.add_argument("case", choices=CASES)
     run_parser.add_argument("--json", action="store_true", help="Print structured measurements")
@@ -58,6 +67,41 @@ def main(argv: list[str] | None = None) -> int:
         "--json", action="store_true", help="Print a structured check result"
     )
     args = parser.parse_args(argv)
+    if args.command == "check-predictions":
+        try:
+            result = check_predictions(
+                args.test,
+                args.predictions,
+                args.id_column,
+                args.prediction_column,
+            )
+        except (OSError, UnicodeError, csv.Error, ValueError) as error:
+            parser.exit(2, f"Invalid input: {error}\n")
+        if args.json:
+            print(json.dumps(result, indent=2))
+        else:
+            print(f"Test rows: {result['test_rows']}")
+            print(f"Prediction rows: {result['prediction_rows']}")
+            print(f"Coverage: {result['coverage']:.1%}")
+            missing = result["missing_predictions"]
+            print(f"Missing predictions: {missing['count']}")
+            if missing["examples"]:
+                print(f"  Examples: {', '.join(missing['examples'])}")
+            extra = result["extra_predictions"]
+            print(f"Extra predictions: {extra['count']}")
+            if extra["examples"]:
+                print(f"  Examples: {', '.join(extra['examples'])}")
+            repeated = result["repeated_predictions"]
+            print(f"Repeated predictions: {repeated['count']}")
+            if repeated["examples"]:
+                print(f"  Examples: {', '.join(repeated['examples'])}")
+        if (
+            result["missing_predictions"]["count"] == 0
+            and result["extra_predictions"]["count"] == 0
+            and result["repeated_predictions"]["count"] == 0
+        ):
+            return 0
+        return 1
     if args.command == "check-split":
         try:
             result = check_split(
