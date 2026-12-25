@@ -162,3 +162,27 @@ Both files are processed in a streaming pass. The checker retains unique IDs, ex
 
 `near_match_ids` warns about IDs differing only by case or surrounding spaces. Its `count` is the number of normalized IDs (after trimming spaces and folding case) found in both files with no exact spelling in common, not the number of spelling pairs, and `examples` shows up to five spelling pairs by default. An ID with an exact spelling in both files is skipped, so train `P01` with test `P01` and `p01` counts as zero here and is reported through `shared_ids` instead. This warning does not change `shared_ids`, status, or exit codes; the CLI prints a near match line only when count is above zero.
 
+## Check predictions
+
+Use `check-predictions` to verify that a predictions CSV covers every ID in the test CSV exactly once, with no extra IDs:
+
+```text
+python -m ml_failure_lab check-predictions test.csv preds.csv --id-column id --prediction-column pred
+```
+
+With `test.csv` containing IDs `A`, `B`, `C` and `preds.csv` containing `A` twice and `D` once, the command exits 1 and prints:
+
+```text
+Test rows: 3
+Prediction rows: 3
+Coverage: 33.3%
+Missing predictions: 2
+  Examples: B, C
+Extra predictions: 1
+  Examples: D
+Repeated predictions: 1
+  Examples: A
+```
+
+Row order does not matter. The command exits 0 when every test ID has exactly one prediction and there are no extras, 1 when any ID is missing, extra, or repeated, and 2 for invalid input (missing column, blank checked value, malformed or empty CSV, or a repeated ID in the test file). Add `--json` for structured output.
+
