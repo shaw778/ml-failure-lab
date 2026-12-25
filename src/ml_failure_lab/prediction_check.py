@@ -5,8 +5,8 @@ from collections import Counter
 from pathlib import Path
 
 
-def _read_ids(path: Path, columns: list[str]) -> tuple[list[str], int]:
-    """Read a CSV and return (ids, row_count)."""
+def _read_ids(path: Path, columns: list[str]) -> list[str]:
+    """Read a CSV and return the ID column values."""
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
         header = reader.fieldnames
@@ -16,7 +16,6 @@ def _read_ids(path: Path, columns: list[str]) -> tuple[list[str], int]:
         if missing:
             raise ValueError(f"{path.name}: missing columns: {', '.join(sorted(missing))}.")
         ids: list[str] = []
-        row_count = 0
         for row in reader:
             line = reader.line_num
             if None in row or any(value is None for value in row.values()):
@@ -24,11 +23,10 @@ def _read_ids(path: Path, columns: list[str]) -> tuple[list[str], int]:
             for column in columns:
                 if not row[column].strip():
                     raise ValueError(f"{path.name}: blank checked value at line {line}.")
-            row_count += 1
             ids.append(row[columns[0]])
-        if not row_count:
+        if not ids:
             raise ValueError(f"{path.name}: evaluation needs nonempty file.")
-    return ids, row_count
+    return ids
 
 
 def check_predictions(
@@ -37,24 +35,24 @@ def check_predictions(
     id_column: str,
     prediction_column: str,
 ) -> dict:
-    test_ids, test_rows = _read_ids(test_path, [id_column])
-    if len(test_ids) != len(set(test_ids)):
+    test_ids = _read_ids(test_path, [id_column])
+    test_id_set = set(test_ids)
+    if len(test_ids) != len(test_id_set):
         raise ValueError(f"{test_path.name}: repeated ID in test file.")
 
-    prediction_ids, prediction_rows = _read_ids(predictions_path, [id_column, prediction_column])
-
+    prediction_ids = _read_ids(predictions_path, [id_column, prediction_column])
     prediction_counts = Counter(prediction_ids)
 
-    missing = sorted(set(test_ids) - set(prediction_counts))
-    extra = sorted(set(prediction_counts) - set(test_ids))
+    missing = sorted(test_id_set - set(prediction_counts))
+    extra = sorted(set(prediction_counts) - test_id_set)
     repeated = sorted(pid for pid, count in prediction_counts.items() if count > 1)
 
-    covered = sum(1 for tid in set(test_ids) if prediction_counts.get(tid, 0) >= 1)
-    coverage = covered / test_rows if test_rows else 0.0
+    covered = sum(1 for tid in test_id_set if prediction_counts.get(tid, 0) >= 1)
+    coverage = covered / len(test_ids)
 
     return {
-        "test_rows": test_rows,
-        "prediction_rows": prediction_rows,
+        "test_rows": len(test_ids),
+        "prediction_rows": len(prediction_ids),
         "coverage": coverage,
         "missing_predictions": {
             "count": len(missing),
